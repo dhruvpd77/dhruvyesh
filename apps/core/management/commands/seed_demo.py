@@ -120,7 +120,12 @@ class Command(BaseCommand):
             self.stdout.write("Machines are already in this database, so no extra fake records were added.")
             self.stdout.write("Run python manage.py seed_demo --fill to add the missing demo machines.")
         self.stdout.write(self.style.SUCCESS("ROTARY demo data is ready."))
-        self.stdout.write(f"Password for every demo account: {PASSWORD}")
+        self.stdout.write(self.style.WARNING(
+            "DEV ONLY: demo accounts share a sample password printed below. "
+            "Never leave this password on a live / IR review server. "
+            "Change every account password (or recreate users) before production."
+        ))
+        self.stdout.write(f"Temporary demo password (change immediately): {PASSWORD}")
         self.stdout.write("Super admin: superadmin    Admin: admin")
         self.stdout.write("planner1 assigns the serial number and the station. Other phases have two users, for example assembly1 and assembly2.")
 

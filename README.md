@@ -19,9 +19,11 @@ Open http://127.0.0.1:8000/ and sign in.
 
 Local development uses SQLite. Production uses PostgreSQL when `DB_ENGINE=postgres`.
 
-## Demo accounts
+## Local demo accounts (development only)
 
-Every demo password is `IrDemo@2026`. Change these before a real deployment.
+`seed_demo` creates local sample users for development. **The login page never shows usernames or passwords.** Demo credentials are for local use only — change every password (or create new users) before any IR review, customer demo, or production deploy.
+
+Temporary local seed password (change immediately on any shared server): `IrDemo@2026`
 
 | Username | Role |
 | --- | --- |
@@ -35,7 +37,7 @@ Every demo password is `IrDemo@2026`. Change these before a real deployment.
 | eol1, eol2 | End of Line |
 | qc1, qc2 | Quality Control |
 
-Super Admin and Admin can create more users for any phase from Users. A phase can have as many users as you need.
+Super Admin and Admin create real users from **Users**. Do not share demo passwords outside your laptop.
 
 ## Job card Excel files
 
@@ -103,7 +105,7 @@ python manage.py collectstatic --noinput
 4. Open the WSGI file and replace it with `pythonanywhere_wsgi.py`. Change `USERNAME` and `SECRET_KEY`.
 5. Reload the web app and open `https://USERNAME.pythonanywhere.com/`.
 
-Sign in with `superadmin` / `IrDemo@2026`, then change that password. Uploaded videos are stored in `media/` and are served by the app. SQLite is the database file `db.sqlite3` in the project folder. Do not turn on `SECURE_SSL`.
+After deploy, sign in with an admin account you control and **immediately change every seeded password**. The public login screen does not list accounts. Uploaded videos are stored in `media/` (or S3). SQLite is `db.sqlite3` in the project folder. On PythonAnywhere free/HTTP setups keep `SECURE_SSL=false`; enable it only behind real HTTPS.
 
 Docker is also available:
 

@@ -10,12 +10,13 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="IR Rotary">
   <meta name="application-name" content="IR Rotary">
+  <meta name="robots" content="noindex, nofollow">
   <title>Sign in · Ingersoll Rand ROTARY</title>
   <link rel="manifest" href="{% url 'web_manifest' %}">
   <link rel="icon" href="{% static 'img/icons/icon-192.png' %}">
   <link rel="apple-touch-icon" href="{% static 'img/icons/icon-180.png' %}">
   <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=33">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=58">
 </head>
 <body class="landing">
   <div class="stage">
@@ -49,19 +50,20 @@
         </div>
       </section>
       <section class="console">
-        <p class="stage-kicker">Secure sign in</p>
-        <h2>Enter the floor</h2>
-        <form method="post" class="stack">
+        <p class="stage-kicker">Authorized access only</p>
+        <h2>Sign in</h2>
+        <p class="field-help">Use your assigned company username and password. Contact an administrator if you need access.</p>
+        <form method="post" class="stack" autocomplete="on">
           {% csrf_token %}
           {% if request.GET.next %}<input type="hidden" name="next" value="{{ request.GET.next }}">{% endif %}
           {% if form.non_field_errors %}<div class="message message-error">{{ form.non_field_errors }}</div>{% endif %}
           {% for field in form %}{% include "includes/field.html" %}{% endfor %}
           <button class="btn-primary" type="submit">Sign in</button>
         </form>
-        {% if quick_accounts %}
+        {% if show_temp_login_hints and quick_accounts %}
         <div class="quick-login">
-          <p class="section-title">Or step in as</p>
-          <p class="field-help">Demo password <strong>{{ demo_password }}</strong></p>
+          <p class="section-title">Temporary test logins</p>
+          <p class="field-help">Password for all: <strong>{{ demo_password }}</strong></p>
           <div class="quick-login-list">
             {% for account in quick_accounts %}
             <form method="post">

@@ -1,15 +1,39 @@
 from django import forms
+from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.password_validation import validate_password
 
 from accounts.models import Department, User, default_department_for_role
 from core.forms import style_form
 
 
+class LoginForm(AuthenticationForm):
+    """Secure sign-in form: no credential hints, browser autocomplete only."""
+
+    error_messages = {
+        **AuthenticationForm.error_messages,
+        "invalid_login": "Invalid username or password.",
+        "inactive": "This account is inactive. Contact an administrator.",
+    }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["username"].widget.attrs.update(
+            {
+                "autocomplete": "username",
+                "autocapitalize": "none",
+                "spellcheck": "false",
+                "autofocus": True,
+            }
+        )
+        self.fields["password"].widget.attrs.update({"autocomplete": "current-password"})
+        style_form(self)
+
+
 class UserForm(forms.ModelForm):
     password = forms.CharField(
         required=False,
         widget=forms.PasswordInput(render_value=False),
-        help_text="Required for a new user. Leave blank to keep the current password.",
+        help_text="Required for a new user (min 10 characters). Leave blank to keep the current password.",
     )
 
     class Meta:

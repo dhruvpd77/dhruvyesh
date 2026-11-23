@@ -1,24 +1,33 @@
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
+from django.contrib.auth.forms import PasswordChangeForm
 from django.db.models import Case, IntegerField, Value, When
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_POST
 
 from accounts.decorators import management_required
-from accounts.forms import SettingsForm, UserForm
+from accounts.forms import LoginForm, SettingsForm, UserForm
 from accounts.models import CompanyLogo, User, get_setting, set_setting
+from accounts.security import (
+    clear_login_failures,
+    login_is_locked,
+    register_login_failure,
+    remaining_lock_hint,
+)
 from audit.utils import log_audit
 from core.constants import Roles
 from core.forms import style_form
 from core.http import paginate, querystring
 
-
-DEMO_PASSWORD = "IrDemo@2026"
-DEMO_USERNAMES = (
+# TEMPORARY: shown on login for local/testing. Remove when user asks.
+SHOW_TEMP_LOGIN_HINTS = True
+TEMP_DEMO_PASSWORD = "IrDemo@2026"
+TEMP_DEMO_USERNAMES = (
     "superadmin",
     "admin",
     "planning1",
@@ -37,7 +46,7 @@ DEMO_USERNAMES = (
 )
 
 
-def demo_accounts():
+def temp_demo_accounts():
     role_order = [Roles.SUPER_ADMIN, Roles.ADMIN, *Roles.PHASE_ROLES]
     ordering = Case(
         *[When(role=role, then=Value(index)) for index, role in enumerate(role_order)],
@@ -45,30 +54,49 @@ def demo_accounts():
         output_field=IntegerField(),
     )
     return list(
-        User.objects.filter(is_active=True, username__in=DEMO_USERNAMES).order_by(ordering, "username")
+        User.objects.filter(is_active=True, username__in=TEMP_DEMO_USERNAMES).order_by(ordering, "username")
     )
 
 
+@never_cache
+@csrf_protect
 def login_view(request):
     if request.user.is_authenticated:
         return redirect("core:dashboard")
-    form = AuthenticationForm(request, data=request.POST or None)
-    style_form(form)
-    if request.method == "POST" and form.is_valid():
-        login(request, form.get_user())
-        target = request.POST.get("next") or request.GET.get("next")
-        if not target or not url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}):
-            target = reverse("core:dashboard")
-        return redirect(target)
-    return render(
-        request,
-        "accounts/login.html",
-        {"form": form, "quick_accounts": demo_accounts(), "demo_password": DEMO_PASSWORD},
-    )
+
+    form = LoginForm(request, data=request.POST or None)
+    if request.method == "POST":
+        username = (request.POST.get("username") or "").strip()
+        if login_is_locked(request, username):
+            form.add_error(None, remaining_lock_hint())
+            log_audit(None, "auth.login_locked", changes={"username": username}, request=request)
+        elif form.is_valid():
+            clear_login_failures(request, username)
+            login(request, form.get_user())
+            log_audit(form.get_user(), "auth.login", request=request)
+            target = request.POST.get("next") or request.GET.get("next")
+            if not target or not url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}):
+                target = reverse("core:dashboard")
+            return redirect(target)
+        else:
+            register_login_failure(request, username)
+            log_audit(None, "auth.login_failed", changes={"username": username}, request=request)
+            if login_is_locked(request, username):
+                form = LoginForm(request)
+                form.add_error(None, remaining_lock_hint())
+
+    context = {"form": form}
+    if SHOW_TEMP_LOGIN_HINTS:
+        context["quick_accounts"] = temp_demo_accounts()
+        context["demo_password"] = TEMP_DEMO_PASSWORD
+        context["show_temp_login_hints"] = True
+    return render(request, "accounts/login.html", context)
 
 
 @require_POST
 def logout_view(request):
+    if request.user.is_authenticated:
+        log_audit(request.user, "auth.logout", request=request)
     logout(request)
     return redirect("accounts:login")
 
@@ -85,6 +113,7 @@ def password_change(request):
     if request.method == "POST" and form.is_valid():
         form.save()
         login(request, request.user)
+        log_audit(request.user, "auth.password_change", request=request)
         messages.success(request, "Password updated.")
         return redirect("accounts:profile")
     return render(request, "accounts/password.html", {"form": form})
