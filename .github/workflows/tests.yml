@@ -1,0 +1,49 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: ir_mqms
+          POSTGRES_USER: ir_mqms
+          POSTGRES_PASSWORD: ir_mqms
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ir_mqms -d ir_mqms"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DJANGO_SETTINGS_MODULE: config.test_settings
+      DB_ENGINE: postgres
+      DB_NAME: ir_mqms
+      DB_USER: ir_mqms
+      DB_PASSWORD: ir_mqms
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      SECRET_KEY: ci-test-secret-key
+      DEBUG: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run test suite on PostgreSQL
+        run: python manage.py test --settings=config.test_settings -v 2

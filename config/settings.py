@@ -13,11 +13,11 @@ def env_bool(name, default=False):
     return os.getenv(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
 
+from django.core.exceptions import ImproperlyConfigured
+
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-me")
 DEBUG = env_bool("DEBUG", True)
 if not DEBUG and SECRET_KEY == "dev-only-change-me":
-    from django.core.exceptions import ImproperlyConfigured
-
     raise ImproperlyConfigured("Set a production SECRET_KEY in the environment.")
 
 _configured_hosts = [host.strip() for host in os.getenv("ALLOWED_HOSTS", "").split(",") if host.strip()]
@@ -83,19 +83,24 @@ TEMPLATES = [
     }
 ]
 
-if os.getenv("DB_ENGINE", "sqlite").strip().lower() == "postgres":
+# PostgreSQL is the supported production / handover database.
+# Set DB_ENGINE=sqlite only for offline laptop work without Postgres.
+_DB_ENGINE = os.getenv("DB_ENGINE", "postgres").strip().lower()
+if _DB_ENGINE in {"postgres", "postgresql"}:
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
             "NAME": os.getenv("DB_NAME", "ir_mqms"),
             "USER": os.getenv("DB_USER", "ir_mqms"),
-            "PASSWORD": os.getenv("DB_PASSWORD", ""),
+            "PASSWORD": os.getenv("DB_PASSWORD", "ir_mqms"),
             "HOST": os.getenv("DB_HOST", "127.0.0.1"),
             "PORT": os.getenv("DB_PORT", "5432"),
-            "CONN_MAX_AGE": 60,
+            "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "60")),
+            "OPTIONS": {},
+            "TEST": {"NAME": os.getenv("TEST_DB_NAME", "test_ir_mqms")},
         }
     }
-else:
+elif _DB_ENGINE == "sqlite":
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
@@ -103,6 +108,10 @@ else:
             "OPTIONS": {"timeout": 30},
         }
     }
+else:
+    raise ImproperlyConfigured(f"Unsupported DB_ENGINE={_DB_ENGINE!r}. Use postgres or sqlite.")
+
+TEST_RUNNER = "config.test_runner.ProjectTestRunner"
 
 AUTH_USER_MODEL = "accounts.User"
 AUTH_PASSWORD_VALIDATORS = [

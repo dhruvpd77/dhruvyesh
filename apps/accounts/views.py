@@ -2,7 +2,6 @@ from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
-from django.db.models import Case, IntegerField, Value, When
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -24,39 +23,6 @@ from core.constants import Roles
 from core.forms import style_form
 from core.http import paginate, querystring
 
-# TEMPORARY: shown on login for local/testing. Remove when user asks.
-SHOW_TEMP_LOGIN_HINTS = True
-TEMP_DEMO_PASSWORD = "IrDemo@2026"
-TEMP_DEMO_USERNAMES = (
-    "superadmin",
-    "admin",
-    "planning1",
-    "planning2",
-    "planner1",
-    "assembly1",
-    "assembly2",
-    "electrical1",
-    "electrical2",
-    "testing1",
-    "testing2",
-    "eol1",
-    "eol2",
-    "qc1",
-    "qc2",
-)
-
-
-def temp_demo_accounts():
-    role_order = [Roles.SUPER_ADMIN, Roles.ADMIN, *Roles.PHASE_ROLES]
-    ordering = Case(
-        *[When(role=role, then=Value(index)) for index, role in enumerate(role_order)],
-        default=Value(len(role_order)),
-        output_field=IntegerField(),
-    )
-    return list(
-        User.objects.filter(is_active=True, username__in=TEMP_DEMO_USERNAMES).order_by(ordering, "username")
-    )
-
 
 @never_cache
 @csrf_protect
@@ -68,6 +34,7 @@ def login_view(request):
     if request.method == "POST":
         username = (request.POST.get("username") or "").strip()
         if login_is_locked(request, username):
+            form.is_valid()
             form.add_error(None, remaining_lock_hint())
             log_audit(None, "auth.login_locked", changes={"username": username}, request=request)
         elif form.is_valid():
@@ -82,15 +49,9 @@ def login_view(request):
             register_login_failure(request, username)
             log_audit(None, "auth.login_failed", changes={"username": username}, request=request)
             if login_is_locked(request, username):
-                form = LoginForm(request)
                 form.add_error(None, remaining_lock_hint())
 
-    context = {"form": form}
-    if SHOW_TEMP_LOGIN_HINTS:
-        context["quick_accounts"] = temp_demo_accounts()
-        context["demo_password"] = TEMP_DEMO_PASSWORD
-        context["show_temp_login_hints"] = True
-    return render(request, "accounts/login.html", context)
+    return render(request, "accounts/login.html", {"form": form})
 
 
 @require_POST

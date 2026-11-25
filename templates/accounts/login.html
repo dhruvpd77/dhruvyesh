@@ -60,29 +60,6 @@
           {% for field in form %}{% include "includes/field.html" %}{% endfor %}
           <button class="btn-primary" type="submit">Sign in</button>
         </form>
-        {% if show_temp_login_hints and quick_accounts %}
-        <div class="quick-login">
-          <p class="section-title">Temporary test logins</p>
-          <p class="field-help">Password for all: <strong>{{ demo_password }}</strong></p>
-          <div class="quick-login-list">
-            {% for account in quick_accounts %}
-            <form method="post">
-              {% csrf_token %}
-              {% if request.GET.next %}<input type="hidden" name="next" value="{{ request.GET.next }}">{% endif %}
-              <input type="hidden" name="username" value="{{ account.username }}">
-              <input type="hidden" name="password" value="{{ demo_password }}">
-              <button type="submit" class="quick-account">
-                <span>
-                  <strong>{{ account.display_name }}</strong>
-                  <small>{{ account.role_label }}</small>
-                </span>
-                <span class="quick-cred">{{ account.username }}</span>
-              </button>
-            </form>
-            {% endfor %}
-          </div>
-        </div>
-        {% endif %}
       </section>
     </main>
   </div>

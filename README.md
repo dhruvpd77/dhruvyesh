@@ -4,20 +4,46 @@ Machine Production Tracking and Quality Management System. One machine keeps one
 
 Assembly and Electrical both have to finish before Testing can open. QC approval is the only way a machine becomes Completed. Rework sends the machine back to a chosen phase and keeps every earlier job card.
 
-## Run it locally
+## Database
+
+**PostgreSQL is the supported database** for Ingersoll Rand handover, Docker, and CI.  
+SQLite is only an offline laptop fallback (`DB_ENGINE=sqlite`).
+
+See **[HANDOVER.md](HANDOVER.md)** for IR delivery steps, security notes, and acceptance tests.
+
+## Run with PostgreSQL (recommended)
+
+```bash
+docker compose up --build -d
+docker compose exec web python manage.py migrate
+docker compose exec web python manage.py seed_demo
+```
+
+Open http://127.0.0.1:8000/
+
+## Run tests
+
+```bash
+# With Postgres (CI / IR review)
+DB_ENGINE=postgres python manage.py test --settings=config.test_settings -v 2
+
+# Offline without Postgres
+DB_ENGINE=sqlite python manage.py test --settings=config.test_settings -v 2
+```
+
+## Run locally (SQLite fallback)
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+# in .env: DB_ENGINE=sqlite
 py manage.py migrate
 py manage.py seed_demo
 py manage.py runserver
 ```
 
 Open http://127.0.0.1:8000/ and sign in.
-
-Local development uses SQLite. Production uses PostgreSQL when `DB_ENGINE=postgres`.
 
 ## Local demo accounts (development only)
 
