@@ -151,7 +151,15 @@ def web_manifest(request):
 
 
 def health(request):
-    return HttpResponse("ok")
+    """Liveness for Docker / load balancer. Checks DB when possible."""
+    from django.db import connection
+    from django.http import JsonResponse
+
+    try:
+        connection.ensure_connection()
+        return JsonResponse({"status": "ok", "database": "ok"})
+    except Exception:
+        return JsonResponse({"status": "error", "database": "down"}, status=503)
 
 
 def permission_denied_page(request, exception):

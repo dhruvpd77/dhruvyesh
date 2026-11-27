@@ -77,7 +77,10 @@ def sample_answers(user, phase_code, machine=None):
 
 
 class Command(BaseCommand):
-    help = "Create departments, phase users, and sample machines across the production flow."
+    help = (
+        "Create departments, optional demo users, and sample machines. "
+        "Shared demo passwords require --dev-passwords (local only — not for IR production)."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument(
@@ -85,29 +88,64 @@ class Command(BaseCommand):
             action="store_true",
             help="Add any missing demo machines even when the shop already has records.",
         )
+        parser.add_argument(
+            "--dev-passwords",
+            action="store_true",
+            help="Allow creating demo users with the shared local-only password. Do not use on IR production.",
+        )
+        parser.add_argument(
+            "--users-only",
+            action="store_true",
+            help="Create/update demo users only (still requires --dev-passwords).",
+        )
 
     def handle(self, *args, **options):
         ensure_reference_data()
         users = {}
-        for username, role, first, last in PEOPLE:
-            department = Department.objects.get(code=ROLE_DEPARTMENT[role])
-            user, created = User.objects.get_or_create(
-                username=username,
-                defaults={
-                    "role": role,
-                    "first_name": first,
-                    "last_name": last,
-                    "email": f"{username}@ingersollrand.example",
-                    "employee_id": username.upper(),
-                    "department": department,
-                    "is_staff": role in Roles.MANAGEMENT,
-                    "is_superuser": role == Roles.SUPER_ADMIN,
-                },
+        if options["dev_passwords"]:
+            for username, role, first, last in PEOPLE:
+                department = Department.objects.get(code=ROLE_DEPARTMENT[role])
+                user, created = User.objects.get_or_create(
+                    username=username,
+                    defaults={
+                        "role": role,
+                        "first_name": first,
+                        "last_name": last,
+                        "email": f"{username}@ingersollrand.example",
+                        "employee_id": username.upper(),
+                        "department": department,
+                        "is_staff": role in Roles.MANAGEMENT,
+                        "is_superuser": role == Roles.SUPER_ADMIN,
+                    },
+                )
+                if created:
+                    user.set_password(PASSWORD)
+                    user.save()
+                users[username] = user
+            self.stdout.write(self.style.WARNING(
+                "DEV ONLY: demo users use a shared local password. "
+                "Change every password before any shared or IR-hosted environment. "
+                "Production admins should be created with: python manage.py createsuperuser"
+            ))
+            self.stdout.write("Demo usernames created (password not printed). Example admin: superadmin")
+        else:
+            self.stdout.write(
+                "Skipped demo users (no shared password path). "
+                "For local demos only: python manage.py seed_demo --dev-passwords"
             )
-            if created:
-                user.set_password(PASSWORD)
-                user.save()
-            users[username] = user
+            self.stdout.write("For production: python manage.py createsuperuser")
+
+        if options["users_only"]:
+            self.stdout.write(self.style.SUCCESS("User seed step finished."))
+            return
+
+        if not users and (options["fill"] or not Machine.objects.exists()):
+            self.stdout.write(self.style.WARNING(
+                "No demo users loaded, so sample machines were not created. "
+                "Re-run with --dev-passwords for local sample data, or register machines in the UI."
+            ))
+            return
+
         if options["fill"] or not Machine.objects.exists():
             added = self._machines(users)
             if added:
@@ -118,16 +156,8 @@ class Command(BaseCommand):
             ))
         else:
             self.stdout.write("Machines are already in this database, so no extra fake records were added.")
-            self.stdout.write("Run python manage.py seed_demo --fill to add the missing demo machines.")
-        self.stdout.write(self.style.SUCCESS("ROTARY demo data is ready."))
-        self.stdout.write(self.style.WARNING(
-            "DEV ONLY: demo accounts share a sample password printed below. "
-            "Never leave this password on a live / IR review server. "
-            "Change every account password (or recreate users) before production."
-        ))
-        self.stdout.write(f"Temporary demo password (change immediately): {PASSWORD}")
-        self.stdout.write("Super admin: superadmin    Admin: admin")
-        self.stdout.write("planner1 assigns the serial number and the station. Other phases have two users, for example assembly1 and assembly2.")
+            self.stdout.write("Run python manage.py seed_demo --dev-passwords --fill to add missing demo machines.")
+        self.stdout.write(self.style.SUCCESS("ROTARY seed step finished."))
 
     def _machines(self, users):
         stations = list(ProductionStation.objects.filter(is_active=True).order_by("code"))

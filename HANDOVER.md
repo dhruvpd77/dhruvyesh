@@ -1,81 +1,120 @@
-# Ingersoll Rand ROTARY — handover guide
+# IR ROTARY — In-house server setup
 
-Machine Production Tracking & Quality Management System.
+Simple guide to run this system on an **Ingersoll Rand internal server**.
 
-## What IR receives
+## What this system is
 
-- Full Django source (this repository)
-- PostgreSQL as the **supported production database**
-- Automated test suite + GitHub Actions workflow
-- Docker Compose for one-command bring-up
-- Security hardening (no IDs/passwords on login, lockout, session controls)
+Factory floor tracking: Planning → Assembly / Electrical → Waiting → Testing → EOL → QC.  
+Users sign in with **username + password** created by an admin (no SSO required).
 
-## Quick start (PostgreSQL via Docker)
+## Fastest way (Docker — recommended)
 
+### 1) Install on the server
+- Docker Desktop **or** Docker Engine + Docker Compose  
+- Git
+
+### 2) Get the code
+```bash
+git clone https://github.com/dhruvpd77/dhruvyesh.git
+cd dhruvyesh
+```
+
+### 3) Create settings file
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set at least:
+
+| Setting | Example |
+| --- | --- |
+| `SECRET_KEY` | long random string (required) |
+| `DEBUG` | `false` |
+| `ALLOWED_HOSTS` | `rotary.ir.local,10.0.0.25` (server name or IP) |
+| `CSRF_TRUSTED_ORIGINS` | `http://10.0.0.25:8000` or `https://rotary.ir.local` |
+| `DB_ENGINE` | `postgres` (already set with Docker) |
+
+### 4) Start
 ```bash
 docker compose up --build -d
 docker compose exec web python manage.py migrate
-docker compose exec web python manage.py seed_demo
-docker compose exec web python manage.py collectstatic --noinput
+docker compose exec web python manage.py createsuperuser
 ```
 
-Open http://localhost:8000/
+Open: `http://SERVER-IP:8000/`
 
-**Important:** Change every seeded password before any security review. The public login page never shows usernames or passwords.
+Sign in with the superuser you just created.  
+Then go to **Users** and create Assembly / Testing / QC accounts with strong unique passwords.
 
-## Environment (production / review)
+### 5) Useful commands
+```bash
+docker compose ps
+docker compose logs -f web
+docker compose restart web
+docker compose down
+```
 
-Copy `.env.example` to `.env` and set at least:
+---
 
-| Variable | Value |
+## Security (already built in)
+
+- Login page shows **no** IDs or passwords  
+- Failed login lockout (5 tries)  
+- Sessions expire when the browser closes (and after 8 hours)  
+- Passwords must be at least 10 characters  
+- JSON logs + `X-Request-ID` for support  
+- Docker runs as a **non-root** user and listens on `$PORT`  
+- Production refuses to start with the default `SECRET_KEY` when `DEBUG=false`
+
+**Do not** run `seed_demo --dev-passwords` on the IR server. That is only for developer laptops.
+
+---
+
+## Files & database
+
+| Item | Where |
 | --- | --- |
-| `DEBUG` | `false` |
-| `SECRET_KEY` | long random string |
-| `DB_ENGINE` | `postgres` |
-| `DB_NAME` / `DB_USER` / `DB_PASSWORD` / `DB_HOST` / `DB_PORT` | your Postgres |
-| `ALLOWED_HOSTS` | your hostname |
-| `CSRF_TRUSTED_ORIGINS` | `https://your-host` |
+| Database | PostgreSQL Docker volume `pgdata` |
+| Photos / videos | Docker volume `media` (stays on this server) |
+| Config | `.env` (never commit this file) |
 
-## Run the test suite
+Back up Postgres regularly (`pg_dump`). Keep a copy of the `media` volume.
 
-PostgreSQL (preferred — matches CI / IR review):
+---
 
-```bash
-export DB_ENGINE=postgres
-export DB_NAME=ir_mqms DB_USER=ir_mqms DB_PASSWORD=ir_mqms
-export DB_HOST=127.0.0.1 DB_PORT=5432
-python manage.py test --settings=config.test_settings -v 2
-```
+## Without Docker (optional)
 
-Offline laptop without Postgres:
+Use PostgreSQL on the server, Python 3.12, then:
 
 ```bash
-DB_ENGINE=sqlite python manage.py test --settings=config.test_settings -v 2
+python -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+cp .env.example .env        # edit DB_* and SECRET_KEY
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py collectstatic --noinput
+gunicorn config.wsgi:application --bind 0.0.0.0:8000
 ```
 
-`manage.py test` with no labels discovers all project apps via `config.test_runner.ProjectTestRunner`.
+Nginx sample: `deploy/nginx.conf`.
 
-## Acceptance cases covered by tests
+---
 
-- Full phase flow: Planning → Planner → Production → Assembly/Electrical → Waiting → Testing → EOL → QC
-- Cannot skip phases; parallel Assembly/Electrical
-- Rework preserves history and replays later phases
-- Duplicate serial / repeat submission blocked
-- Role permissions on queues and imports
-- Catalog upload + planning Excel import
-- Login security: no credential dump, generic errors, lockout, POST logout
-- Analytics requires auth; health endpoint public
-- Machine registration uniqueness
+## Tests (optional check)
 
-## Security notes for reviewers
+```bash
+DB_ENGINE=sqlite python manage.py test --settings=config.test_settings -v 1
+```
 
-- Demo one-click logins are **off** by default
-- Failed login lockout (5 attempts / 15 minutes)
-- Sessions: HttpOnly cookies, expire on browser close, 8h max age
-- Password minimum length 10
-- API uses session auth only (no HTTP Basic)
-- Set a real `SECRET_KEY` and `DEBUG=false` before go-live
+---
 
-## Support contact
+## Support checklist for IR IT
 
-Hand over with your internal IR IT owner for hosting, SMTP, and S3/media if required.
+1. Server IP / hostname added to `ALLOWED_HOSTS`  
+2. One admin created with `createsuperuser`  
+3. Floor users created in the app (**Users** menu)  
+4. Shop PCs/tablets can open the URL  
+5. Backup for Postgres + media planned  
+
+That is enough to go live on the in-house server.

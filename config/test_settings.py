@@ -12,6 +12,8 @@ if str(ROOT / "apps") not in sys.path:
 os.environ.setdefault("DEBUG", "true")
 os.environ.setdefault("SECRET_KEY", "test-suite-secret-key-not-for-production")
 os.environ.setdefault("ALLOWED_HOSTS", "localhost,127.0.0.1,testserver")
+os.environ.setdefault("CSRF_TRUSTED_ORIGINS", "http://testserver")
+os.environ.setdefault("JSON_LOGS", "false")
 
 from config.settings import *  # noqa: E402,F403
 

@@ -17,8 +17,8 @@ from django.core.exceptions import ImproperlyConfigured
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-me")
 DEBUG = env_bool("DEBUG", True)
-if not DEBUG and SECRET_KEY == "dev-only-change-me":
-    raise ImproperlyConfigured("Set a production SECRET_KEY in the environment.")
+if not DEBUG and SECRET_KEY in {"", "dev-only-change-me", "replace-with-a-long-random-string", "replace-this-with-a-long-random-string"}:
+    raise ImproperlyConfigured("Set a real SECRET_KEY in .env before running with DEBUG=false.")
 
 _configured_hosts = [host.strip() for host in os.getenv("ALLOWED_HOSTS", "").split(",") if host.strip()]
 if _configured_hosts:
@@ -27,8 +27,12 @@ elif DEBUG:
     # Shop phones open the app by the computer's network address.
     ALLOWED_HOSTS = ["*"]
 else:
-    ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
+    raise ImproperlyConfigured("Set ALLOWED_HOSTS in .env for production (server name or IP).")
 CSRF_TRUSTED_ORIGINS = [item.strip() for item in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",") if item.strip()]
+if not DEBUG and not CSRF_TRUSTED_ORIGINS:
+    raise ImproperlyConfigured(
+        "Set CSRF_TRUSTED_ORIGINS in .env for production (example: https://rotary.ir.local or http://10.0.0.25:8000)."
+    )
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -53,6 +57,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "core.middleware.RequestIdMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -160,14 +165,35 @@ STORAGES = {
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
 }
 
-# Videos and photos: local disk by default. Set USE_S3=true on PythonAnywhere.
+# Media: local disk (dev) | Azure Blob (IR preferred, rule A7) | optional AWS S3.
+# Prefer USE_AZURE_BLOB / BLOB_ACCOUNT on IR hosting so container restarts do not wipe uploads.
+BLOB_ACCOUNT = os.getenv("BLOB_ACCOUNT", "").strip()
+USE_AZURE_BLOB = env_bool("USE_AZURE_BLOB", bool(BLOB_ACCOUNT))
 USE_S3 = env_bool("USE_S3", False)
-if USE_S3:
+
+if USE_AZURE_BLOB:
     try:
         import storages  # noqa: F401
     except ImportError as exc:
-        from django.core.exceptions import ImproperlyConfigured
-
+        raise ImproperlyConfigured(
+            "Azure Blob is on. Install: pip install 'django-storages[azure]' azure-storage-blob"
+        ) from exc
+    INSTALLED_APPS.append("storages")
+    AZURE_ACCOUNT_NAME = BLOB_ACCOUNT or os.getenv("AZURE_ACCOUNT_NAME", "").strip()
+    AZURE_ACCOUNT_KEY = os.getenv("AZURE_ACCOUNT_KEY", "").strip()
+    AZURE_CONTAINER = os.getenv("AZURE_CONTAINER", os.getenv("BLOB_CONTAINER", "media")).strip() or "media"
+    AZURE_SSL = env_bool("AZURE_SSL", True)
+    AZURE_URL_EXPIRATION_SECS = int(os.getenv("AZURE_URL_EXPIRATION_SECS", "3600"))
+    if not AZURE_ACCOUNT_NAME or not AZURE_ACCOUNT_KEY:
+        raise ImproperlyConfigured(
+            "Azure Blob is on. Set BLOB_ACCOUNT (or AZURE_ACCOUNT_NAME) and AZURE_ACCOUNT_KEY."
+        )
+    STORAGES["default"] = {"BACKEND": "storages.backends.azure_storage.AzureStorage"}
+    SERVE_MEDIA = env_bool("SERVE_MEDIA", False)
+elif USE_S3:
+    try:
+        import storages  # noqa: F401
+    except ImportError as exc:
         raise ImproperlyConfigured("USE_S3 is on. Install: pip install 'django-storages[s3]' boto3") from exc
     INSTALLED_APPS.append("storages")
     AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID", "")
@@ -180,15 +206,14 @@ if USE_S3:
     AWS_S3_FILE_OVERWRITE = False
     AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "max-age=86400"}
     if not AWS_ACCESS_KEY_ID or not AWS_SECRET_ACCESS_KEY or not AWS_STORAGE_BUCKET_NAME:
-        from django.core.exceptions import ImproperlyConfigured
-
         raise ImproperlyConfigured(
             "USE_S3 is on. Set AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and AWS_STORAGE_BUCKET_NAME."
         )
     STORAGES["default"] = {"BACKEND": "storages.backends.s3boto3.S3Boto3Storage"}
-
-# Local leftover media only. New S3 files are opened through the attachment view.
-SERVE_MEDIA = env_bool("SERVE_MEDIA", True)
+    SERVE_MEDIA = env_bool("SERVE_MEDIA", False)
+else:
+    # Local leftover media for laptop / PA without object storage.
+    SERVE_MEDIA = env_bool("SERVE_MEDIA", True)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "accounts:login"
@@ -236,8 +261,31 @@ if not DEBUG:
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "root": {"handlers": ["console"], "level": "INFO"},
+    "filters": {
+        "request_context": {
+            "()": "core.logging_utils.RequestContextFilter",
+        }
+    },
+    "formatters": {
+        "json": {
+            "()": "core.logging_utils.JsonStdoutFormatter",
+        },
+        "simple": {
+            "format": "%(levelname)s %(name)s %(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "filters": ["request_context"],
+            "formatter": "json" if env_bool("JSON_LOGS", True) else "simple",
+        }
+    },
+    "root": {"handlers": ["console"], "level": os.getenv("LOG_LEVEL", "INFO")},
+    "loggers": {
+        "django.request": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "django.security": {"handlers": ["console"], "level": "INFO", "propagate": False},
+    },
 }
 
 

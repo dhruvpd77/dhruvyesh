@@ -2,6 +2,7 @@ from django.shortcuts import redirect
 
 from core.bootstrap import ensure_reference_data
 from core.constants import Roles
+from core.request_context import clear_request_id, set_request_id
 
 BOARD_PREFIXES = (
     "/dashboard/monthly",
@@ -15,6 +16,24 @@ BOARD_PREFIXES = (
     "/static",
     "/media",
 )
+
+
+class RequestIdMiddleware:
+    """Attach X-Request-ID for support tracing (IR logging rule A6)."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        incoming = request.headers.get("X-Request-ID") or request.META.get("HTTP_X_REQUEST_ID")
+        request_id = set_request_id(incoming)
+        request.request_id = request_id
+        try:
+            response = self.get_response(request)
+        finally:
+            clear_request_id()
+        response["X-Request-ID"] = request_id
+        return response
 
 
 class ReferenceDataMiddleware:
